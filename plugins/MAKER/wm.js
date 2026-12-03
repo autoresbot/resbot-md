@@ -40,11 +40,16 @@ function audioStikerDibalas(message, remoteJid) {
   const dariQuote = audioDariStiker(media.mediaMessage);
   if (dariQuote) return { audio: dariQuote, sumber: 'quote', asal };
 
-  const dariIngatan = bersihkanAudio(cariStikerSuara(remoteJid, ctx?.stanzaId));
+  const dariIngatan = bersihkanAudio(
+    cariStikerSuara(remoteJid, ctx?.stanzaId, media.mediaMessage?.fileSha256),
+  );
   if (dariIngatan) return { audio: dariIngatan, sumber: 'ingatan bot', asal };
 
-  const adaField = media.mediaMessage?.audioMessage ? 'ada tapi tanpa kunci' : 'tidak ada';
-  return { audio: null, sumber: `audioMessage di quote ${adaField}, tidak ada di ingatan` };
+  // audioMessage ada di quote tapi tanpa kunci = PASTI stiker suara, hanya
+  // suaranya tidak bisa diambil (tidak ada di ingatan bot).
+  const pastiSuara = !!media.mediaMessage?.audioMessage;
+  const adaField = pastiSuara ? 'ada tapi tanpa kunci' : 'tidak ada';
+  return { audio: null, pastiSuara, sumber: `audioMessage di quote ${adaField}, tidak ada di ingatan` };
 }
 
 /**
@@ -122,10 +127,23 @@ _Contoh 2: wm youtube | creative_`,
       throw new Error('File media tidak ditemukan setelah diunduh.');
     }
 
+    // Peringatan untuk user bila stiker ini (kemungkinan) stiker suara tapi
+    // hasilnya terpaksa tanpa suara. Dulu hanya console.warn -> user bingung.
+    let peringatan = '';
+
     // Stiker suara: ganti paketnya saja, suaranya dipertahankan.
     if (mediaType === 'sticker' && isQuoted && typeof sock.waUploadToServer === 'function') {
-      const { audio, sumber, asal } = audioStikerDibalas(message, remoteJid);
-      console.log(`[WM] stiker dibalas: suara ${audio ? `DITEMUKAN (${sumber})` : `tidak ada — ${sumber}`}`);
+      const { audio, sumber, asal, pastiSuara } = audioStikerDibalas(message, remoteJid);
+      if (pastiSuara) {
+        peringatan =
+          '⚠️ Stiker ini stiker suara, tapi suaranya tidak bisa diambil, jadi hasilnya tanpa suara.\n' +
+          '_Bot hanya mengenali stiker suara yang pernah lewat di chat bot. Coba forward stikernya ' +
+          'ke chat ini dulu, lalu balas dengan .wm._';
+      }
+      // Hanya untuk debug (SA_DEBUG=1); console dijaga rapi, hanya error yang muncul.
+      if (process.env.SA_DEBUG) {
+        console.log(`[WM] stiker dibalas: suara ${audio ? `DITEMUKAN (${sumber})` : `tidak ada — ${sumber}`}`);
+      }
 
       // Suara gagal diambil (mis. media lama sudah kedaluwarsa) -> JANGAN
       // gagal total: lanjut ke jalur biasa, stiker tetap diganti wm-nya
@@ -136,6 +154,8 @@ _Contoh 2: wm youtube | creative_`,
           audioBaru = await unggahUlangAudio(sock, remoteJid, audio, asal);
         } catch (error) {
           console.warn(`[WM] suara stiker gagal diambil, dibuat tanpa suara: ${error?.message || error}`);
+          peringatan =
+            '⚠️ Suara stiker gagal diambil (mungkin medianya sudah kedaluwarsa), jadi hasilnya tanpa suara.';
         }
       }
       if (audioBaru) {
@@ -154,6 +174,7 @@ _Contoh 2: wm youtube | creative_`,
 
     const buffer = await sticker.toBuffer();
     await sock.sendMessage(remoteJid, { sticker: buffer });
+    if (peringatan) await sock.sendMessage(remoteJid, { text: peringatan }, { quoted: message });
   } catch (error) {
     await sendError(
       sock,

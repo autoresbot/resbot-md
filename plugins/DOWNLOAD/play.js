@@ -1,11 +1,10 @@
-import yts from 'yt-search';
 import ApiAutoresbotModule from 'api-autoresbot';
 const ApiAutoresbot = ApiAutoresbotModule.default || ApiAutoresbotModule;
 
 import config from '../../config.js';
 import { logCustom } from '../../lib/logger.js';
 import { downloadToBuffer } from '../../lib/utils.js';
-import { ambilMediaDenganRetry, pesanGagal } from '../../lib/ytdownloader.js';
+import { ambilMediaDenganRetry, cariYouTube, pesanGagal } from '../../lib/ytdownloader.js';
 
 // Fungsi kirim pesan dengan quote
 async function sendMessageWithQuote(sock, remoteJid, message, text) {
@@ -17,12 +16,6 @@ async function sendReaction(sock, message, reaction) {
   return sock.sendMessage(message.key.remoteJid, {
     react: { text: reaction, key: message.key },
   });
-}
-
-// Fungsi pencarian YouTube
-async function searchYouTube(query) {
-  const searchResults = await yts(query);
-  return searchResults.all.find((item) => item.type === 'video') || searchResults.all[0];
 }
 
 // Fungsi utama
@@ -43,7 +36,7 @@ async function handle(sock, messageInfo) {
     await sendReaction(sock, message, '⏰');
 
     // Pencarian YouTube
-    const video = await searchYouTube(query);
+    const video = await cariYouTube(query, 'PLAY');
 
     if (!video || !video.url) {
       await sendReaction(sock, message, '❗');
@@ -55,7 +48,7 @@ async function handle(sock, messageInfo) {
       );
     }
 
-    if (video.seconds > 3600) {
+    if (Number(video.seconds) > 3600) {
       await sendReaction(sock, message, '❗');
       return sendMessageWithQuote(
         sock,
@@ -65,7 +58,17 @@ async function handle(sock, messageInfo) {
       );
     }
 
-    const caption = `*YOUTUBE DOWNLOADER*\n\n◧ Title: ${video.title}\n◧ Duration: ${video.timestamp}\n◧ Uploaded: ${video.ago}\n◧ Views: ${video.views}\n◧ Description: ${video.description}`;
+    // Baris yang datanya tidak ada (mis. hasil dari API cadangan) dilewati.
+    const caption = [
+      '*YOUTUBE DOWNLOADER*\n',
+      `◧ Title: ${video.title}`,
+      video.timestamp && `◧ Duration: ${video.timestamp}`,
+      video.ago && `◧ Uploaded: ${video.ago}`,
+      video.views != null && `◧ Views: ${video.views}`,
+      video.description && `◧ Description: ${video.description}`,
+    ]
+      .filter(Boolean)
+      .join('\n');
 
     // Link media dicari lewat helper bersama: link diambil dari bentuk response
     // apa pun, kegagalan yang percuma diulang langsung dihentikan, sisanya
@@ -78,10 +81,10 @@ async function handle(sock, messageInfo) {
       { label: `play "${query}"` },
     );
 
-    // Kirim image dengan caption
+    // Kirim image dengan caption (tanpa gambar bila thumbnail tidak ada)
     await sock.sendMessage(
       remoteJid,
-      { image: { url: video.thumbnail }, caption },
+      video.thumbnail ? { image: { url: video.thumbnail }, caption } : { text: caption },
       { quoted: message },
     );
 

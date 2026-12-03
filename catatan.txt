@@ -1,414 +1,242 @@
-Update Resbot MD 5.5.0
+Update Resbot MD 5.5.1
 
 
 RINGKASAN
 =========
-- FITUR BARU .sa (Sticker Audio): membuat STIKER BERSUARA — stiker yang
-  berbunyi saat diputar (fitur "sound sticker" WhatsApp)
-- .wm kini bisa dipakai pada stiker bersuara: wm/paket diganti, suaranya
-  TETAP ada (sebelumnya suaranya hilang)
-- .wm tidak lagi meninggalkan file sampah di folder tmp/
-- zapo-js diperbarui ke 1.12.1
-- Fitur MAKER (.fakestory, .tweet, .fakegc, dll.) kini otomatis mencoba
-  ulang sampai 3x bila server API sedang gangguan (mis. HTTP 520 / 525),
-  dan pesan errornya lebih jelas
-- .qcstick DIHAPUS karena web sumbernya (bot.lyo.su) sudah tidak bisa dipakai.
-  Gunakan .qc sebagai gantinya
-- Template .setdone / .setproses kini mendukung @date (sama dengan @tanggal)
-- .swhd: hasilnya kini bisa diunduh & diputar (video iPhone/MOV/HEVC, MKV,
-  foto HEIC/BMP, audio WAV, dll. dikonversi otomatis ke format WhatsApp)
-  dan tidak lagi membalas "Format Salah" saat unduhan gagal
-- .setopengc / .setclosegc: jam jadwal kini tepat di server berzona waktu
-  apa pun (sebelumnya bisa meleset berjam-jam sehingga grup "tidak nutup"),
-  syarat dicek langsung saat jadwal diatur (bot admin? grup sudah .acc?), dan
-  alasan gagal selalu dilaporkan, tidak lagi diam
-- .addalarm kini bisa diatur untuk HARI TERTENTU, mis. hanya Jumat,
-  Senin & Kamis, Senin–Jumat, atau akhir pekan
-- Sewabot: bot kini OTOMATIS keluar dari grup yang sewanya habis walau tidak
-  ada yang chat di grup itu (dicek tiap 5 menit), dan peringatan 3 hari
-  sebelum habis juga terkirim tanpa menunggu ada chat
-- Ulang tahun kini PER GRUP: .ultah, .listultah, .resetultah, dan ucapan
-  ulang tahun hanya berlaku di grup itu, tidak ada hubungan antar grup
-- .sa: stiker yang dibalas FILE mp3 atau VN, lalu file/VN itu dibalas .sa,
-  kini langsung jadi stiker bersuara (sebelumnya hanya membalas cara pakai).
-  Log console .sa kini cukup 1 baris per proses
-- .sa kini hingga 10 DETIK (sebelumnya dipatok 5 detik). Untuk video,
-  durasi terpanjang dicoba dulu dan baru dipendekkan bila gagal
-- .s dan .sa dari VIDEO/GIF kini stabil: tidak lagi gagal "media upload
-  failed with status 413", dan suara .sa tidak lagi rusak/tidak bisa diputar
-- .sa / .vn tanpa APIKEY: suara teks langsung memakai Google TTS (tanpa
-  jeda & warning "/api/tts gagal")
-- PERINTAH BARU npm run resetdb: mengosongkan seluruh isi database/bot.db
-  (persiapan production / serah terima ke pembeli), schema tetap utuh
+- .play dan .playvid kini mencari lagu dengan scraper YouTube bawaan yang
+  baru (lebih cepat, ~1 detik). Bila gagal / tidak ada hasil, bot otomatis
+  mencari lewat API autoresbot sebagai cadangan, tidak langsung error
+- .yts / .ytsearch kembali berfungsi (sebelumnya selalu error "Parse Error:
+  Header overflow")
+- Paket yt-search dihapus dari dependensi (rusak, versi terbaru pun gagal)
+- .sa dari video tidak lagi macet bermenit-menit: stiker video kini selesai
+  dalam hitungan detik, selalu penuh kotak (potong tengah + buang garis hitam
+  bawaan video), dan suaranya dipotong pas sepanjang stiker
+- .sa: suara stiker dari sebagian video yang terkirim tapi tidak bisa
+  diputar diperbaiki (timestamp audio dinormalkan). Stiker bersuara kini
+  bisa sampai 30 detik (uji coba), sebelumnya 10 detik. Stiker dari
+  video kini lancar (min. 10 fps); video panjang dipendekkan otomatis
+- Console lebih rapi: .sa dan .wm hanya mencetak log saat ERROR
+- [BARU] .upch (owner): balas media (stiker, gambar, video, GIF, audio /
+  VN, dokumen) dengan .upch <link saluran> [caption] untuk mengunggahnya
+  ke saluran WhatsApp (bot harus admin saluran). Stiker bersuara ikut
+  terkirim dengan suaranya. Link / ID saluran wajib diisi.
 
 
 PERHATIAN SAAT UPDATE
 =====================
-- Jalankan npm install (zapo-js 1.12.1).
-- Database diperbarui OTOMATIS saat bot start (kolom alarms.days, tabel
-  group_birthdays & group_birthdays_migrated). Tidak perlu langkah manual,
-  data lama tidak hilang. Sebaiknya backup folder database/ sebelum update.
-- Jadwal .setopengc / .setclosegc yang sudah ada otomatis memakai jam yang
-  benar setelah bot di-restart, tidak perlu diatur ulang.
-- Perubahan perilaku:
-  - .ultah dan .listultah kini hanya bisa dipakai di dalam grup.
-  - .qcstick sudah tidak ada, gunakan .qc.
-  - .swhd yang perlu konversi ulang (mis. video MOV/HEVC dari iPhone) butuh
-    waktu lebih lama dan memakai CPU server lebih banyak.
-- File log baru: logs/jadwal-grup.log dan logs/sewa.log.
-
-
-CARA PAKAI .sa
-==============
-Alias: .sa / .stickeraudio / .stikeraudio — suara maksimal 5 detik.
-
-1. Gambar/stiker + teks (suara dibacakan seperti .vn)
-   Kirim gambar dengan caption  : .sa halo semua
-   atau balas gambar/stiker     : .sa halo semua
-
-2. Video bersuara
-   Kirim video dengan caption .sa, atau balas video dengan .sa
-   Video tanpa suara / GIF: tambahkan teks, mis. .sa halo
-
-3. Gabungkan stiker/gambar/video + VN yang SUDAH ADA di chat
-   Balas stiker/gambar/videonya dengan .sa, lalu balas VN/audionya
-   dengan .sa (urutan bebas, maks 1 menit). Batal: .sa batal
-
-4. VN yang membalas stiker/gambar/video
-   Cukup balas VN itu dengan .sa
-
-5. Kirim gambar/video sambil membalas VN
-   Geser/balas VN-nya, lampirkan gambar/video, beri caption .sa
-
-Catatan:
-- Suaranya hanya terdengar bila WhatsApp penerima sudah mendapat fitur
-  stiker bersuara (dibuka WhatsApp secara bertahap). Di WhatsApp yang belum,
-  stiker tetap tampil tapi tanpa suara.
-- Stiker otomatis memakai paket stiker bot (sticker_packname /
-  sticker_author di config.js), sama seperti .s.
-- Limit dipotong 1 HANYA setelah stiker berhasil terkirim. Pesan bantuan,
-  ".sa batal", dan langkah "✅ dipilih" tidak memotong limit.
-  Premium, owner, dan grup premium tidak dipotong.
+- Tidak perlu npm install, tidak ada perubahan database. Paket yt-search
+  dihapus dari package.json; folder node_modules/yt-search lama boleh
+  dibiarkan (tidak dipakai lagi) atau dibersihkan dengan npm install.
+- Pencarian cadangan .play / .playvid memakai APIKEY di config.js; bila
+  APIKEY kosong otomatis memakai APIKEY_FREE.
 
 
 DETAIL
 ======
 
-[UBAH] .sa: durasi hingga 10 detik, dipendekkan hanya bila gagal
-File   : plugins/MAKER/stickeraudio.js, lib/exif.js
-Sebelum: semua stiker .sa dipotong 5 detik.
-Sesudah: - gambar/stiker + VN/teks: suara hingga 10 detik.
-         - video: dicoba 10 -> 8 -> 6 -> 5 detik. Di tiap durasi kualitas
-           diturunkan sedikit dulu; durasi baru dipendekkan bila stiker
-           tetap > 500 KB, atau upload ditolak WhatsApp (413) -> otomatis
-           diulang dengan durasi lebih pendek. Suara ikut dipotong
-           sepanjang stiker yang dipakai.
-         - video yang memang pendek (mis. 4,8 dtk) tidak di-encode berulang.
-Hasil uji: video 15 dtk -> stiker 9,8 dtk (dulu 5); video 9,9 dtk yang
-         sangat ramai -> 8 dtk; video ~5-6 dtk -> durasi penuh.
-Catatan: video ramai gerak butuh waktu proses lebih lama (uji terberat
-         ~13 detik) karena beberapa durasi dicoba. .s tetap 5 detik.
+[BARU] .upch — upload media ke saluran
+File   : plugins/OWNER/upch.js (baru), lib/stickerSuara.js,
+         lib/stickerAudioCache.js
+Cara   : balas media dengan .upch https://whatsapp.com/channel/xxxx
+         [caption] (atau ID 1203xxx@newsletter). Media yang didukung:
+         stiker, gambar, video, GIF, audio / VN, dokumen. Teks setelah
+         link / ID menjadi caption (gambar/video/dokumen); bila kosong
+         caption asli media dipakai. Link / ID WAJIB setiap kali;
+         .upch tanpa target hanya menampilkan bantuan (sengaja tidak ada
+         "saluran terakhir" supaya tidak salah kirim).
+         Alias: .upsaluran. Hanya owner.
+Ringkas: - Peran bot di saluran dicek dulu; bila bukan ADMIN/OWNER ditolak
+           dengan pesan jelas.
+         - Stiker suara (hasil .sa / dari orang lain) ikut terkirim dengan
+           suaranya. Stiker dikirim lewat newsletter.send (jalur media
+           saluran); suaranya diunggah TERENKRIPSI lewat jalur chat biasa
+           (seperti audio .sa) lalu ditempel sebagai audioMessage stiker.
+           Sudah diuji di WhatsApp: BERSUARA di saluran.
+         - Dicoba dan tidak dipakai: audio lewat jalur saluran tanpa
+           enkripsi, pembungkus audioStickerMessage, VN terpisah.
+         - unggahUlangAudio (.wm) dipecah: bagian unduh menjadi
+           unduhAudioStiker, dipakai bersama .upch. Perilaku .wm sama.
+         - Gambar / video / audio / dokumen dikirim langsung lewat
+           newsletter.send. Field asli ikut diteruskan: caption, ukuran,
+           durasi, thumbnail, gifPlayback (GIF), ptt + waveform (VN),
+           nama file dokumen. Mimetype memakai milik media asli.
 
+[BUG] .upch / .wm: stiker suara dianggap stiker biasa setelah bot restart
+File   : lib/stickerAudioCache.js
+Gejala : .upch pada stiker hasil .sa -> stiker sampai di saluran tanpa
+         suara (suara tidak ditemukan).
+Sebab  : WhatsApp membuang audioMessage dari stiker yang di-reply, jadi
+         bot mengandalkan ingatan (ID pesan -> audio). Ingatan itu hanya di
+         RAM, hilang saat bot restart.
+Solusi : ingatan stiker suara juga disimpan ke
+         database/additional/stiker_suara.json (maks 500 stiker, 14 hari).
+         Data biner (mediaKey dll.) disimpan base64. Pesan .upch saat suara
+         gagal diambil menjelaskan bahwa stiker dikirim tanpa suara.
+Catatan: stiker suara yang dibuat SEBELUM update ini tidak dikenal; buat
+         ulang dengan .sa atau forward stikernya ke chat bot.
 
-[BUG] .s / .sa dari video/GIF kadang gagal (413) atau suaranya rusak
-File   : lib/exif.js, plugins/MAKER/stickeraudio.js
-Gejala : - .s : "Terjadi kesalahan saat memproses stiker: Error: media upload
-           failed with status 413"
-         - .sa: "❌ Gagal membuat sticker audio. media upload failed with
-           status 413", atau stiker terkirim tapi suaranya tidak bisa diputar.
-         Video lain (lebih tenang/sederhana) berhasil normal.
-Sebab  : stiker animasi dari video/GIF dibuat tanpa batas ukuran. Video yang
-         ramai gerak menghasilkan stiker 1,2-1,4 MB, padahal batas stiker
-         animasi WhatsApp 500 KB. Yang berhasil selalu lebih kecil.
-Solusi : konversi video -> stiker (videoToWebp, dipakai .s, .sa, dll.) kini
-         dibatasi 500 KB: dicoba dari kualitas terbaik, lalu fps/kualitas/
-         ukuran isi diturunkan bertahap sampai muat. Video ringan tetap
-         kualitas penuh; video ramai gerak isinya tampil lebih kecil di
-         dalam kanvas 512x512. Video kecil tidak lagi diperbesar.
-         GIF kini lewat jalur yang sama (sebelumnya GIF berat tetap ~670 KB).
-         Hasil uji 5 video contoh + 1 GIF: semua 287-427 KB
-         (sebelumnya 545 KB - 1,4 MB).
+[BUG] .wm: stiker suara jadi stiker biasa (suaranya hilang) tanpa pemberitahuan
+File   : lib/stickerAudioCache.js, lib/stickerSuara.js, plugins/MAKER/wm.js,
+         plugins/OWNER/upch.js
+Gejala : .wm pada stiker suara -> hasilnya stiker tanpa suara, tanpa pesan
+         apa pun.
+Sebab  : suara stiker yang di-reply hanya dicari di ingatan bot lewat
+         chat + ID pesan. Stiker suara yang di-forward, dikirim ulang, atau
+         berasal dari chat lain punya ID berbeda -> tidak ketemu, lalu .wm
+         diam-diam jatuh ke jalur stiker biasa.
+Solusi : - Ingatan stiker suara juga dicari lewat SIDIK FILE stiker
+           (fileSha256 webp). Sidik tetap sama walau stiker di-forward /
+           dikirim ulang ke chat mana pun. Berlaku untuk .wm dan .upch.
+         - .wm memberi peringatan bila hasilnya terpaksa tanpa suara
+           (stiker suara yang tidak dikenali bot, atau suaranya gagal
+           diunduh).
+Hasil uji: ID sama / forward ke chat lain / setelah restart -> suara
+         DITEMUKAN; stiker lain -> tidak.
+         database/additional/stiker_suara.json masuk .gitignore.
 
-
-[BUG] .sa hanya membalas cara pakai saat membalas file mp3 / VN
-File   : plugins/MAKER/stickeraudio.js, lib/stickerAudioCache.js,
-         handle/stickeraudio_ingat.js
-Gejala : - stiker dibalas file mp3 (dikirim lewat menu File/Dokumen), lalu
-           file itu dibalas .sa -> bot hanya mengirim cara pakai.
-         - stiker dibalas VN, lalu VN dibalas .sa -> stikernya tidak ikut
-           terbaca bila WhatsApp tidak menyertakan stiker di balasan.
-Sebab  : mp3 yang dikirim sebagai file terbaca "dokumen", bukan audio, dan
-         tidak pernah dicatat sebagai audio yang membalas stiker.
-Solusi : file audio berupa dokumen (mp3, m4a, ogg, opus, wav, flac, aac,
-         amr, dll.) kini dianggap VN/audio di semua cara pakai .sa, dan
-         ikut dicatat saat membalas stiker/gambar/video. Bila stikernya
-         tetap tidak terbaca (mis. VN dikirim saat bot belum aktif), bot
-         memberi petunjuk untuk membalas stikernya dengan .sa.
-
-[UBAH] Log console .sa dirapikan
+[BUG] .sa dari video macet > 8 menit / stiker tidak penuh / suara tidak bisa diputar
 File   : plugins/MAKER/stickeraudio.js
-Sebelum: 2 baris per langkah ([SA] ▶ / ✔) + baris rencana + baris gagal.
-Sesudah: 1 baris per proses, mis.
-         [SA] ✔ stiker (proto) + VN/audio (dibalas) | 2.4 dtk (unduh stiker
-              310ms · unduh VN/audio 280ms · ...)
-         [SA] ✘ ... | gagal di langkah "unduh stiker" setelah 3.0 dtk: ...
+Gejala : .sa membalas video -> "Macet di langkah \"buat stiker dari video\""
+         setelah ratusan detik (video ramai gerak). Video portrait jadi
+         stiker kecil di tengah dengan pinggiran transparan/hitam. Ada stiker
+         yang terkirim tapi suaranya tidak bisa diputar.
+Sebab  : stiker video dicoba sampai 17x encode ffmpeg (4 durasi x 4-5
+         tingkat kualitas) satu per satu, dan ffmpeg tidak pernah dibunuh
+         walau langkahnya sudah timeout. Video dikecilkan (contain), bukan
+         dipotong. Suara hanya dipotong bila selisihnya > 1 detik dari
+         panjang stiker.
+Solusi : - Ukuran ditaksir dulu dari sampel 2 detik, lalu langsung dipilih
+           fps/kualitas/durasi yang muat. Biasanya 1 encode penuh, maks 3.
+           Tiap ffmpeg dibunuh setelah 40 detik, seluruh langkah maks 100
+           detik.
+         - Video dipotong TENGAH jadi kotak dan diperbesar ke 512x512.
+           Garis hitam yang tertanam di video (cropdetect) dibuang dulu.
+         - Suara dipotong persis sepanjang animasi stiker.
+         - Upload ditolak 413 -> stiker dibuat ulang sekali dengan target
+           ukuran 70%.
+Hasil uji: contoh video ramai (9,8 dtk) -> 410 KB, durasi penuh, 2,9 dtk
+         di PC uji. Video berbingkai hitam -> penuh tanpa pita hitam.
+Catatan: perbaikan di atas ternyata belum cukup — 1.mp4 / 2.mp4 tetap
+         menghasilkan stiker yang suaranya tidak bisa diputar. Lihat
+         [BUG] berikutnya.
 
-[UBAH] .sa / .vn bisa dipakai tanpa APIKEY
-File   : plugins/AI/vn.js, lib/features.js
-Solusi : bila APIKEY kosong, /api/tts dilewati dan suara langsung dibuat
-         lewat Google TTS. Google TTS kini diberi batas waktu 20 detik
-         supaya tidak menggantung.
-
-
-[FITUR] npm run resetdb - kosongkan database untuk production
-File   : lib/resetdb.js (baru), package.json
-Alasan : sebelumnya belum ada cara resmi mengosongkan bot.db; data uji
-         (user, grup, sewa, alarm, dll.) ikut terbawa saat bot dipasang
-         untuk production.
-Cara   : MATIKAN BOT DULU, lalu jalankan salah satu:
-           npm run resetdb              -> tampil isi DB, minta ketik RESET
-           npm run resetdb -- --yes     -> tanpa konfirmasi (panel/script)
-           npm run resetdb -- --backup  -> simpan salinan ke tmp/ dulu
-         - Semua baris di semua tabel dihapus, struktur tabel tetap ada,
-           lalu file dipadatkan (VACUUM) dan sisa bot.db-wal dibersihkan.
-         - Folder session/, local.config.js, dan file lain di database/
-           TIDAK disentuh.
-
-
-[FITUR] .sa - Sticker Audio (stiker bersuara)
-File   : plugins/MAKER/stickeraudio.js (baru)
-         lib/stickerSuara.js (baru)
-         lib/stickerAudioCache.js (baru)
-         handle/stickeraudio_ingat.js (baru)
-Cara   : stiker dan suaranya diunggah terpisah ke server WhatsApp, lalu
-         dikirim sebagai satu pesan stiker yang membawa audio. zapo-js belum
-         punya fungsi khusus untuk ini, jadi pesannya disusun manual.
-         - Gambar dijadikan stiker animasi pendek agar suaranya diputar.
-         - Video dipotong 5 detik (sama seperti .s untuk video).
-         - Stiker animasi milik orang lain tetap bergerak; paketnya diganti
-           paket bot.
-         - Suara teks memakai sumber yang sama dengan .vn (/api/tts, cadangan
-           Google TTS).
-         - Setiap langkah punya batas waktu, dan bot membalas
-           "Macet di langkah ..." bila ada yang tersendat (tidak lagi hanya
-           ⏰ tanpa kabar). Log langkah tampil di console dengan awalan [SA].
-
-
-[FITUR] .sa - mengenali balasan dari gambar/video ber-caption
+[BUG] .sa: stiker terkirim tapi suaranya tidak bisa diputar
 File   : plugins/MAKER/stickeraudio.js
-Sebab  : deteksi balasan bawaan bot hanya membaca balasan dari pesan teks;
-         gambar/video ber-caption yang membalas VN tidak terdeteksi.
-Solusi : .sa membaca balasan langsung dari media mana pun. Deteksi bawaan
-         TIDAK diubah, supaya perilaku plugin lain (mis. .s) tetap sama.
+Gejala : .sa dengan video 1.mp4 (9 dtk) / 2.mp4 (9,8 dtk) -> stiker
+         animasinya muncul, tapi suaranya tidak bisa diputar.
+Sebab  : stiker + suara dibuat sampai 10 detik (DURASI_MAKS = 10). Menurut
+         teardown APK WhatsApp, suara stiker ANIMASI dibatasi 5 detik (10
+         detik hanya untuk gambar diam). Semua hasil .sa adalah stiker
+         animasi (gambar pun dibungkus animasi 2 frame). Format audio
+         (ogg/opus mono 48 kHz) dan webp-nya sendiri sudah dicek valid.
+Solusi : - DURASI_MAKS 10 -> 5 detik: stiker video, suara video, VN/audio
+           dan TTS semuanya dipotong maks 5 detik.
+         - Durasi cadangan video bila kebesaran: [8,6,5,4,3] -> [4,3].
+         - Suara dipotong bila lebih panjang > 0,01 dtk dari stiker
+           (sebelumnya 0,1 dtk).
+Hasil uji: 1.mp4 / 2.mp4 -> stiker 5,0 dtk + suara opus 5,0 dtk.
+Catatan: batas 5 detik berasal dari teardown APK, bukan dokumen resmi
+         WhatsApp. Diuji di WhatsApp: 1.mp4 / 2.mp4 TETAP tidak bisa
+         diputar -> penyebab utamanya timestamp audio (lihat di bawah).
 
+[BUG] .sa: suara dari sebagian video tidak bisa diputar (timestamp negatif)
+File   : plugins/MAKER/stickeraudio.js (ekstrakAudio)
+Gejala : video 1.mp4 / 2.mp4 -> stiker muncul, suara tidak bisa diputar.
+         Video bisa.mp4 / bisa2.mp4 -> suara bisa diputar.
+Sebab  : codec, durasi, ukuran stiker dan suara keempat video setara;
+         satu-satunya pembeda: audio AAC 1.mp4 / 2.mp4 punya timestamp
+         awal sedikit NEGATIF (priming/edit list), jadi .ogg hasil konversi
+         "start: -0.000042" / "-0.000021" (granule halaman pertama < pre-skip
+         Opus). Video yang bisa: start 0.000396 / 0.024583 (positif).
+Solusi : ekstrakAudio memakai filter asetpts=N/SR/TB -> timestamp audio
+         dihitung ulang dari 0. Berlaku untuk semua sumber suara (video,
+         VN/audio, file mp3, TTS).
+Hasil uji: keempat video kini menghasilkan .ogg "start: 0.000000".
+         Diuji di WhatsApp: 1.mp4 / 2.mp4 kini BERSUARA (terbukti).
 
-[FITUR] Ingatan singkat untuk .sa dan .wm
-File   : lib/stickerAudioCache.js, handle/stickeraudio_ingat.js
-Alasan : WhatsApp kadang tidak menyertakan isi pesan yang dibalas secara
-         lengkap (mis. stiker yang dibalas VN, atau suara di dalam stiker
-         yang di-quote).
-Cara   : bot mencatat VN yang membalas stiker/gambar/video dan stiker bersuara
-         yang lewat. Yang dicatat hanya alamat media (bukan filenya), di
-         memori saja, maks 1000 catatan per jenis dan berlaku 6 jam; pilihan
-         dua langkah berlaku 1 menit. Hilang saat bot di-restart.
+[UBAH] .sa: batas durasi stiker bersuara 5 -> 30 detik (uji coba)
+File   : plugins/MAKER/stickeraudio.js
+Ringkas: - DURASI_MAKS = 30 (batas 5 detik sebelumnya ternyata bukan
+           penyebab suara gagal diputar). Berlaku untuk video, VN/audio,
+           mp3 dan TTS.
+         - Stiker video tetap harus <= 500 KB, jadi ditambah tingkat
+           kualitas rendah untuk video panjang (4 / 3 / 2 fps) dan durasi
+           cadangan [25, 20, 15, 12, 10, 8, 6, 5, 4, 3] bila tetap tidak muat.
+Hasil uji: video gabungan 28 dtk -> stiker 338 KB, durasi penuh 28 dtk,
+         ~3 fps (gerakan patah-patah), suara 28 dtk, proses 2,4 dtk.
+         1.mp4 (9 dtk) -> 410 KB, 8 fps.
+Catatan: batas durasi suara stiker di WhatsApp belum diketahui; perlu diuji
+         langsung. Bila suara panjang tidak bisa diputar, turunkan
+         DURASI_MAKS (10 / 5).
 
+[UBAH] .sa: stiker video tidak lagi patah-patah (minimal 10 fps)
+File   : plugins/MAKER/stickeraudio.js
+Gejala : stiker video dari .sa patah-patah (video panjang sampai 2-4 fps).
+Sebab  : supaya video sampai 30 dtk muat di 500 KB, fps diturunkan sampai
+         2 fps sebelum durasi dipendekkan.
+Solusi : - KELANCARAN DIUTAMAKAN: tingkat kualitas kini 15 / 12 / 10 fps
+           saja (tidak pernah < 10 fps). Bila tidak muat, DURASINYA yang
+           dipendekkan (cadangan 25..3 dtk), suara ikut dipotong.
+         - compression_level webp 4 -> 6: ukuran ~20% lebih kecil, jadi
+           fps/durasi bisa lebih tinggi (proses ~40% lebih lama).
+Hasil uji (sebelum -> sesudah):
+         1.mp4      : 9 dtk 8 fps   -> 9 dtk 10 fps (431 KB, 3,2 dtk)
+         2.mp4      : 9,8 dtk 8 fps -> 6 dtk 10 fps (417 KB, 4,6 dtk)
+         bisa2.mp4  :               -> 9,1 dtk 10 fps (454 KB)
+         bisa.mp4   :               -> 4 dtk 12 fps (437 KB)
+         video 28 dtk: 28 dtk 3 fps -> 9 dtk 10 fps (422 KB)
+Catatan: dengan batas 500 KB, stiker 512x512 yang lancar hanya muat
+         sekitar 5-9 dtk (tergantung ramainya video). Batas 30 dtk tetap
+         berlaku untuk gambar/stiker + suara (gambar tidak makan ukuran).
 
-[FITUR] .wm mendukung stiker bersuara
-File   : plugins/MAKER/wm.js
-Gejala : .wm pada stiker bersuara menghasilkan stiker TANPA suara.
-Solusi : bila yang dibalas stiker bersuara, hanya paketnya yang diganti
-         (gerakan stiker tidak di-encode ulang), lalu suaranya diunduh dan
-         diunggah ulang. Bila suaranya gagal diambil (mis. stiker sudah
-         lama), .wm tetap jalan seperti biasa (wm diganti, tanpa suara).
-         Stiker/gambar biasa tetap lewat jalur .wm yang lama.
+[UBAH] Log console .sa / .wm hanya saat error
+File   : plugins/MAKER/stickeraudio.js, plugins/MAKER/wm.js
+Ringkas: baris "[SA] ✔ ..." dan "[WM] stiker dibalas: ..." tidak dicetak lagi.
+         Error tetap muncul. Untuk debug, jalankan bot dengan env SA_DEBUG=1.
 
+[BUG] .yts / .ytsearch selalu error "Parse Error: Header overflow"
+File   : plugins/DOWNLOAD/ytsearch.js, package.json, package-lock.json
+Gejala : .yts <judul> selalu membalas "Maaf, terjadi kesalahan ...
+         Detail Error: Parse Error: Header overflow".
+Sebab  : paket yt-search tidak bisa membaca response YouTube karena
+         headernya melebihi batas default Node. Versi terpasang (2.13.1)
+         sudah versi terbaru (rilis terakhir Mei 2025), jadi update paket
+         tidak menolong; hanya jalan bila Node dijalankan dengan flag global
+         --max-http-header-size.
+Solusi : .yts kini memakai scraper bawaan lib/ytSearch.js. Paket yt-search
+         dan dependensi turunannya dihapus (npm uninstall). Bila tidak ada
+         hasil, user dibalas "Tidak ada video yang ditemukan" (sebelumnya
+         crash membaca thumbnail hasil pertama).
+Hasil uji: .yts matahariku -> 19 hasil + thumbnail, format balasan sama.
 
-[BUG] .wm meninggalkan file di tmp/
-File   : plugins/MAKER/wm.js
-Gejala : setiap .wm menyisakan file stiker di folder tmp/.
-Solusi : file unduhan dihapus setelah selesai (berhasil maupun gagal).
-
-
-[UBAH] Rantai command
-File   : lib/rantaiCommand.js
-Solusi : .sa bisa dipakai di rantai, tapi hanya sebagai LANGKAH TERAKHIR
-         dan menerima video, mis. *.tovid + sa*. Rantai seperti
-         *.sa halo + tovid* ditolak sejak awal dengan pesan yang jelas.
-
-
-[UBAH] .vn
-File   : plugins/AI/vn.js
-Solusi : fungsi pembuat suara dibagikan ke .sa supaya suaranya sama.
-         Perilaku .vn tidak berubah.
-
-
-[UBAH] zapo-js 1.12.0 -> 1.12.1
-File   : package.json, package-lock.json
-Catatan: .sa dikembangkan & diuji dengan zapo-js 1.12.1.
-
-
-[BUG] Fitur MAKER error "API membalas HTTP 525 / 520"
-File   : lib/maker.js
-Gejala : .fakestory "Error: API membalas HTTP 525", .tweet "Error: API
-         membalas HTTP 520". Kode 52x berasal dari Cloudflare: server API
-         sedang gangguan, bukan kesalahan bot.
-Solusi : gangguan sementara (HTTP 5xx termasuk 520-526, 408, 429, timeout,
-         koneksi putus, balasan kosong) dicoba ulang otomatis sampai 3x
-         dengan jeda 1,5 lalu 3 detik. Error 4xx (API key salah, parameter
-         kurang) TIDAK diulang. Pesan error kini menjelaskan penyebabnya,
-         mis. "Gagal handshake SSL ke server API (Cloudflare 525) (sudah
-         dicoba 3x, coba lagi nanti)". Percobaan ulang dicatat di console
-         dengan awalan [MAKER].
-Berlaku: semua plugin yang memakai lib/maker.js (.fakestory, .tweet,
-         .fakegc, .fakeff, .fakesaldo, .sertifikat, .ship, .spotifycard,
-         .jadian2).
-
-
-[HAPUS] .qcstick
-File   : plugins/MAKER/qcstick.js (dihapus)
-         lib/scrape/quote.js (dihapus, tidak dipakai di tempat lain)
-Alasan : keduanya memakai web bot.lyo.su yang sudah tidak bisa diakses.
-         Untuk membuat quote, gunakan .qc.
-
-
-[FITUR] .done / .proses mendukung @date
-File   : plugins/STORE/done.js, plugins/STORE/proses.js
-         plugins/STORE/setdone.js, plugins/STORE/setproses.js (teks bantuan)
-Solusi : placeholder @date di template .setdone / .setproses kini diganti
-         tanggal saat ini, sama seperti @tanggal. Template lama yang memakai
-         @tanggal tetap jalan.
-
-
-[BUG] .swhd hasilnya sering tidak bisa diunduh & sering tidak berjalan
-File   : plugins/OWNER/swhd.js
-Gejala : video/foto hasil .swhd sering tidak bisa diunduh/diputar di HP
-         penerima, dan perintahnya sering terlihat tidak jalan.
-Sebab  : - isi document dikirim ulang apa adanya. Video iPhone (MOV + HEVC),
-           MKV, video 10-bit/4:4:4, foto HEIC/BMP, dan audio WAV/FLAC bukan
-           format yang diterima WhatsApp untuk pesan media.
-         - durasi & ukuran video tidak ikut dikirim.
-         - saat unduhan document dari WhatsApp gagal, bot membalas
-           "Format Salah" sehingga terlihat seperti perintahnya tidak jalan.
-         - reply hanya terbaca bila balasannya berupa pesan teks.
-Solusi : - file dicek dengan ffmpeg lalu disesuaikan:
-           video -> MP4 H.264 + AAC. Video yang sudah H.264 hanya dibungkus
-           ulang (cepat, kualitas tetap); selain itu dikonversi ulang dengan
-           mutu tinggi, maks. Full HD (1920 px).
-           foto  -> JPEG/PNG dikirim apa adanya, format lain diubah ke JPEG.
-           GIF   -> video yang diputar berulang.
-           audio -> MP3/M4A/OGG-Opus apa adanya, format lain diubah ke MP3.
-         - durasi, lebar, dan tinggi video ikut dikirim.
-         - jenis file juga dikenali dari isinya bila mimetype document
-           kosong / application/octet-stream.
-         - pesan error dibedakan: "Format Salah" hanya bila memang tidak ada
-           media; unduhan gagal diberi tahu untuk kirim ulang document-nya.
-         - reply dari pesan jenis apa pun (teks, gambar, document ber-caption)
-           kini terbaca.
-         - reaksi ⏰ -> ✅ / ❌ supaya jelas prosesnya selesai atau gagal.
-           Konversi dibatasi 10 menit.
-
-
-[BUG] .setopengc / .setclosegc sudah diatur tapi grup tidak tertutup/terbuka
-File   : lib/utils.js (convertTime), lib/scheduled.js, lib/groupOpenClose.js,
-         plugins/ADMIN/setopengc.js, plugins/ADMIN/setclosegc.js
-Gejala : jadwal tersimpan, tapi pada jamnya grup tidak tertutup/terbuka dan
-         tidak ada kabar apa pun.
-Sebab  : 1. Konversi jam WIB -> jam server hanya benar bila zona waktu server
-            UTC atau tepat "Asia/Jakarta". Di zona lain jadwal meleset, mis.
-            .setclosegc 22:00 berjalan jam 08:00 (server Asia/Bangkok) atau
-            07:00 (server Singapura/WITA).
-         2. Jadwal dilewati DIAM-DIAM bila grup belum di-.acc, data grup
-            gagal diambil, atau koneksi sedang putus tepat di menit itu.
-         3. Bila bot bukan admin, pesan errornya teknis (mis. not-authorized),
-            dan log alasan hanya tampil di mode development.
-Solusi : - convertTime ditulis ulang: jam WIB dihitung ke jam lokal server
-           dengan benar untuk zona waktu apa pun (sudah diuji UTC, Jakarta,
-           Bangkok, Makassar, Jayapura, Singapura, Amsterdam, New York).
-         - ANALISIS SAAT DIATUR: balasan .setopengc / .setclosegc kini
-           memeriksa syarat dan menyebutkan masalahnya:
-             1. fitur jadwal mati di config (scheduled: false)
-             2. grup belum di-.acc owner
-             3. bot belum admin grup
-           Bila semua terpenuhi: "✅ Cek syarat: ... siap berjalan".
-         - SAAT JADWAL JALAN: bila koneksi putus, dicoba ulang 3x (jeda 15
-           detik) memakai socket terbaru. Bila bot bukan admin / ditolak
-           WhatsApp, grup diberi tahu alasannya dalam bahasa yang jelas.
-         - Setiap hasil (BERHASIL / GAGAL + alasan / DILEWATI) selalu tampil
-           di console dengan awalan [JADWAL TUTUP/BUKA jam WIB] dan disimpan
-           di logs/jadwal-grup.log.
-Syarat : bot harus ADMIN dan grup harus sudah di-.acc. Grup yang belum di-.acc
-         tetap DIAM (tidak dikirimi pesan) sesuai aturan .acc, alasannya hanya
-         dicatat di console/log; peringatannya muncul saat jadwal diatur.
-
-
-[FITUR] .addalarm mendukung hari tertentu
-File   : lib/alarm.js, plugins/ADMIN/alarm.js, lib/database.js
-Cara   : tambahkan bagian hari (boleh di posisi mana pun setelah nama):
-           .addalarm jumatan | Jumat berkah, siap-siap jumatan | 11:30 | jumat
-           .addalarm rapat | Rapat mingguan | 19:00 | senin, kamis
-           .addalarm kerja | Semangat kerja! | 07:00 | senin-jumat
-           .addalarm libur | Selamat berlibur | 08:00 | weekend --tagall
-         Penulisan hari yang dikenali:
-         - satu hari: jumat (juga jum'at, hari jumat, setiap jumat)
-         - beberapa hari: senin, rabu, jumat / senin dan kamis / sabtu & minggu
-         - rentang: senin-jumat / senin s/d jumat (boleh lewat Minggu,
-           mis. jumat-senin)
-         - kelompok: hari kerja / weekday (Senin–Jumat),
-           weekend / akhir pekan (Sabtu & Minggu), setiap hari
-         Tanpa bagian hari = setiap hari, seperti sebelumnya. Alarm yang
-         sudah ada otomatis tetap setiap hari.
-Catatan: - nama alarm tidak pernah dianggap hari (alarm boleh bernama
-           "jumat"); bagian hari hanya dikenali bila SELURUH isinya nama
-           hari, jadi pesan seperti "Jumat berkah" tetap jadi pesan.
-         - hari dihitung menurut WIB, apa pun zona waktu servernya.
-         - .alarm menampilkan harinya, mis. "1. jumatan — 11:30 WIB · Jumat".
-         - database: kolom baru alarms.days (dibuat otomatis saat start).
-
-
-[BUG] Sewabot tidak keluar dari grup yang sewanya habis bila grup sepi
-File   : lib/sewaCek.js (baru), handle/sewa.js, lib/connection.js
-Gejala : bot hanya keluar bila sewa habis DAN ada yang chat di grup. Grup
-         yang sepi tidak pernah ditinggalkan bot.
-Sebab  : - pengecekan sewa hanya berjalan di handler pesan masuk.
-         - data sewa dihapus SEBELUM bot keluar, dan error keluar grup
-           ditelan diam-diam. Bila keluar gagal (mis. koneksi putus), data
-           sudah hilang sehingga bot tertinggal di grup selamanya.
-Solusi : - pengecek berkala: semua grup sewa dicek tiap 5 menit (pertama kali
-           1 menit setelah bot connect), tanpa perlu ada chat. Sewa habis ->
-           kirim pesan sewa habis -> keluar grup -> hapus data sewa. Sisa 3
-           hari -> kirim peringatan. Berjalan walau config.scheduled = false.
-         - data sewa baru dihapus SETELAH bot benar-benar keluar (atau memang
-           sudah tidak ada di grup). Bila keluar gagal, dicoba lagi otomatis di
-           putaran berikutnya tanpa mengirim ulang pesan sewa habis.
-         - pesan "sewa habis" dan peringatan hanya dikirim sekali per periode
-           sewa (penandanya disimpan di data sewa, tetap berlaku setelah
-           restart).
-         - handler pesan memakai logika yang sama, jadi tidak bertabrakan
-           dengan pengecek berkala. Ambil data grup per pesan di grup sewa
-           juga dihilangkan (lebih ringan).
-         - semua kejadian tercatat di console dengan awalan [SEWA] dan di
-           logs/sewa.log.
-
-
-[BUG] .listultah / .resetultah masih saling terhubung antar grup
-File   : lib/ultahGrup.js (baru), lib/database.js, plugins/GROUP/ultah.js,
-         plugins/GROUP/listultah.js, plugins/GROUP/resetultah.js,
-         handle/MODE ON/handler.js
-Gejala : - ulang tahun yang didaftarkan di grup A ikut tampil di .listultah
-           grup B bila orangnya anggota kedua grup.
-         - .resetultah di grup A ikut menghapus ulang tahun orang itu di grup B.
-Sebab  : tanggal ulang tahun disimpan di data user (global), bukan per grup.
-Solusi : data ulang tahun disimpan PER GRUP (tabel baru group_birthdays).
-         - .ultah     : menyimpan untuk grup tempat perintah diketik saja.
-                        Di chat pribadi diminta mendaftar di grup.
-         - .listultah : hanya yang mendaftar di grup ini dan masih anggota.
-         - .resetultah: hanya menghapus data grup ini; grup lain tidak
-                        tersentuh. Cek admin diperbaiki (grup ber-alamat LID
-                        dulu bisa membuat admin dianggap bukan admin).
-           .resetultah all (owner) tetap menghapus semua grup.
-         - ucapan ulang tahun otomatis: hanya di grup tempat orangnya
-           mendaftar; tanda "sudah diucapkan" juga per grup.
-Data lama: ulang tahun yang sudah terdaftar sebelum update dipindahkan
-         OTOMATIS sekali per grup (saat .listultah dibuka atau ada chat di
-         grup itu), untuk anggota grup saat itu. Jadi daftar lama tidak
-         hilang; setelah dipindahkan, tiap grup berdiri sendiri.
+[BUG] .play / .playvid gagal total saat pencarian YouTube bermasalah
+File   : lib/ytSearch.js (baru), lib/ytdownloader.js,
+         plugins/DOWNLOAD/play.js, plugins/DOWNLOAD/playvid.js
+Gejala : .play / .playvid <judul> langsung membalas error / "Tidak dapat
+         menemukan video yang sesuai" ketika pencarian YouTube (yt-search) sedang
+         diblokir, timeout, atau tidak mengembalikan hasil, padahal lagunya
+         ada.
+Sebab  : pencarian hanya memakai satu sumber (yt-search) tanpa cadangan,
+         dan yt-search kini selalu gagal "Parse Error: Header overflow"
+         karena header response YouTube melebihi batas default Node.
+Solusi : pencarian kini 2 tahap:
+         1. scraper bawaan lib/ytSearch.js (pengganti yt-search: baca
+            ytInitialData dari halaman hasil pencarian, batas header 64 KB,
+            timeout 15 dtk, video live/upcoming dilewati). Data lengkap:
+            durasi, views, tanggal upload, thumbnail.
+         2. bila tahap 1 error ATAU kosong -> API autoresbot
+            /api/downloader/youtube?apikey=...&q=<judul>, hasil pertama
+            yang punya link dipakai.
+         Bila dua-duanya gagal, barulah user diberi pesan gagal. Setiap
+         perpindahan ke cadangan dicatat 1 baris di console ([PLAY] ... /
+         [PLAYVID] ...). Fungsi pencarian kini satu (cariYouTube di
+         lib/ytdownloader.js) dan dipakai bersama oleh .play dan .playvid.
+Hasil uji: scraper: 3 judul uji -> 19 hasil masing-masing, 0,8-1,7 dtk.
+         Scraper dipaksa error -> cadangan API tetap menemukan lagu (~3 dtk).
+         yt-search lama di server uji: gagal "Header overflow" (tidak dipakai
+         lagi oleh .play / .playvid).
+Catatan: hasil dari API cadangan tidak memuat durasi/views/tanggal upload,
+         jadi di caption .play baris itu tidak ditampilkan (tidak lagi muncul
+         "undefined"), di .playvid ditampilkan "-", dan cek batas durasi
+         1 jam dilewati untuk hasil cadangan.

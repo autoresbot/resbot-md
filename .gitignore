@@ -27,3 +27,6 @@ database/.restart-disk-penuh
 
 # Cache jadwal sholat (dibuat otomatis)
 database/jadwal_sholat_cache.json
+
+# Data runtime ingatan stiker suara (.sa / .wm / .upch)
+database/additional/stiker_suara.json

@@ -43,6 +43,7 @@ import fs from 'fs';
 import path from 'path';
 import os from 'os';
 import crypto from 'crypto';
+import { spawn } from 'child_process';
 import ff from 'fluent-ffmpeg';
 import { path as ffmpegPath } from '@ffmpeg-installer/ffmpeg';
 import webpmux from 'node-webpmux';
@@ -51,7 +52,7 @@ import config from '../../config.js';
 import mess from '../../strings.js';
 import { isOwner, isPremiumUser, findUser, updateUser } from '../../lib/users.js';
 import { findGroup } from '../../lib/group.js';
-import { imageToWebp, videoKeStiker, writeExif, BATAS_STIKER_ANIMASI } from '../../lib/exif.js';
+import { imageToWebp, writeExif, BATAS_STIKER_ANIMASI } from '../../lib/exif.js';
 import {
   downloadQuotedMedia,
   downloadMedia,
@@ -76,11 +77,19 @@ const webp = webpmux.default || webpmux;
 
 /**
  * Durasi maksimal stiker & suaranya (detik); yang lebih panjang dipotong.
- * Batas animasi stiker WhatsApp 10 detik. Untuk VIDEO, durasi dipendekkan
- * hanya bila gagal (lihat DURASI_COBA); suaranya ikut dipotong sepanjang
+ *
+ * UJI COBA 30 detik. Riwayat: sempat diturunkan ke 5 detik (teardown APK
+ * menyebut suara stiker animasi maks 5 dtk), tapi penyebab suara tidak bisa
+ * diputar ternyata timestamp audio negatif (lihat ekstrakAudio), bukan
+ * durasi. Batas sungguhan WhatsApp belum diketahui — bila suara 30 dtk tidak
+ * bisa diputar, turunkan lagi (10 / 5).
+ *
+ * Untuk VIDEO, stikernya tetap harus <= 500 KB, jadi video panjang otomatis
+ * memakai fps/kualitas lebih rendah, atau durasinya dipendekkan bila tetap
+ * tidak muat (lihat stikerDariVideo); suaranya ikut dipotong sepanjang
  * stiker yang akhirnya dipakai.
  */
-const DURASI_MAKS = 10;
+const DURASI_MAKS = 30;
 
 /**
  * Stiker dari GAMBAR dibuat sebagai webp ANIMASI (2 frame identik) alih-alih
@@ -122,6 +131,12 @@ function ekstrakAudio(inputPath, label, maks = DURASI_MAKS) {
     // terus berjalan dan meninggalkan .ogg yatim di folder temp.
     ff(inputPath, { timeout: 50 })
       .noVideo()
+      // Timestamp audio dihitung ulang dari 0. Audio AAC dari sebagian video
+      // (contoh 1.mp4/2.mp4) punya PTS awal sedikit NEGATIF (priming/edit
+      // list), sehingga .ogg-nya "start: -0.00004" (granule halaman pertama
+      // < pre-skip Opus). Stiker terkirim tapi suaranya TIDAK bisa diputar
+      // WhatsApp. Video yang suaranya bisa (bisa.mp4/bisa2.mp4) start-nya >= 0.
+      .audioFilters('asetpts=N/SR/TB')
       .audioCodec('libopus')
       .audioChannels(1)
       .audioFrequency(48000)
@@ -144,11 +159,8 @@ function ekstrakAudio(inputPath, label, maks = DURASI_MAKS) {
           hapus(out);
           return reject(bisu());
         }
-        const seconds = Math.max(
-          1,
-          Math.round(durasiInput ? Math.min(durasiInput, maks) : maks),
-        );
-        resolve({ file: out, seconds });
+        const panjang = durasiInput ? Math.min(durasiInput, maks) : maks;
+        resolve({ file: out, seconds: Math.max(1, Math.round(panjang)), panjang });
       })
       .save(out);
   });
@@ -214,77 +226,238 @@ async function stikerDariStiker(stickerPath, detikAudio) {
   return stikerDariGambar(stickerPath, detikAudio);
 }
 
+/* ------------------------------------------------------------------------
+ * Stiker dari VIDEO.
+ *
+ * Dulu: 4 durasi x 4–5 tingkat kualitas dicoba satu per satu (sampai 17x
+ * encode ffmpeg) dan ffmpeg-nya tidak pernah dibunuh. Di panel yang CPU-nya
+ * lambat, video ramai gerak (contoh 2.mp4) bisa macet > 8 menit.
+ *
+ * Sekarang ukurannya DITAKSIR dulu dari potongan pendek (2 dtk), lalu
+ * langsung dipilih fps/kualitas/durasi yang muat — biasanya cukup 1 encode
+ * penuh, paling banyak ENCODE_MAKS. Tiap ffmpeg dibunuh setelah
+ * BATAS_ENCODE_DETIK, dan seluruh proses dibatasi BATAS_STIKER_VIDEO_MS.
+ *
+ * Video selalu dipotong TENGAH jadi kotak lalu diperbesar ke 512x512, jadi
+ * video portrait/landscape mengisi penuh stiker (tidak ada pinggiran
+ * transparan).
+ * ---------------------------------------------------------------------- */
+
+/** Ukuran yang dituju, sedikit di bawah batas WhatsApp (cadangan taksiran meleset). */
+const TARGET_STIKER = Math.floor(BATAS_STIKER_ANIMASI * 0.92);
+const DETIK_SAMPEL = 2;
+const ENCODE_MAKS = 3;
+const BATAS_ENCODE_DETIK = 40;
+const BATAS_STIKER_VIDEO_MS = 100_000;
+
 /**
- * Durasi stiker dari VIDEO dicoba dari yang PALING PANJANG. Durasi baru
- * dipendekkan bila gagal: stiker tetap > BATAS_STIKER_ANIMASI walau kualitas
- * sudah diturunkan sedikit, atau upload-nya ditolak server (413).
- * Di durasi terakhir semua tingkat kualitas dicoba (sampai fps 6).
+ * Tingkat kualitas, dari yang terbaik. `kali` = taksiran ukuran per frame
+ * relatif terhadap q 50 (compression_level 6; diukur dari 1.mp4, 2.mp4,
+ * bisa2.mp4: q35 ~0,85x, q20 ~0,69x, q10 ~0,58x).
+ *
+ * KELANCARAN DIUTAMAKAN: fps tidak pernah di bawah 10. Dulu fps diturunkan
+ * sampai 2 supaya video 30 dtk muat di 500 KB -> stiker patah-patah. Batas
+ * 500 KB tidak cukup untuk 512x512 yang lancar DAN panjang (10-12 fps hanya
+ * muat ~5-9 dtk, tergantung ramainya video), jadi bila tidak muat,
+ * DURASINYA yang dipendekkan (suara ikut dipotong sepanjang stiker).
  */
-const DURASI_COBA = [DURASI_MAKS, 8, 6, 5];
-
-/** Tingkat kualitas per durasi (sebelum durasinya dipendekkan). */
-const KUALITAS_PER_DURASI = [
-  { fps: 15, q: 50, isi: 512 },
-  { fps: 12, q: 40, isi: 512 },
-  { fps: 10, q: 30, isi: 400 },
-  { fps: 8, q: 20, isi: 320 },
+const TINGKAT_VIDEO = [
+  { fps: 15, q: 50, kali: 1 },
+  { fps: 15, q: 35, kali: 0.85 },
+  { fps: 12, q: 35, kali: 0.85 },
+  { fps: 12, q: 20, kali: 0.69 },
+  { fps: 10, q: 20, kali: 0.69 },
+  { fps: 10, q: 10, kali: 0.58 },
 ];
-const KUALITAS_TERAKHIR = [...KUALITAS_PER_DURASI, { fps: 6, q: 15, isi: 256 }];
 
-/** Panjang animasi webp (detik), dari jumlah delay semua frame. */
-async function panjangAnimasi(webpBuffer) {
+/** Durasi lebih pendek, dipakai hanya bila tingkat terendah pun tidak muat. */
+const DURASI_CADANGAN = [25, 20, 15, 12, 10, 9, 8, 7, 6, 5, 4, 3];
+
+/**
+ * Daftar pilihan (durasi + tingkat) urut dari kualitas terbaik: durasi penuh
+ * dengan semua tingkat dulu, baru durasi dipendekkan di tingkat terendah
+ * (yang tetap >= 10 fps).
+ */
+function daftarPilihan(panjang) {
+  const pilihan = TINGKAT_VIDEO.map((t) => ({ ...t, durasi: panjang }));
+  const terendah = TINGKAT_VIDEO[TINGKAT_VIDEO.length - 1];
+  for (const d of DURASI_CADANGAN) if (d < panjang) pilihan.push({ ...terendah, durasi: d });
+  return pilihan;
+}
+
+/** Jumlah frame & panjang (detik) webp animasi. */
+async function infoAnimasi(webpBuffer) {
   try {
     const img = new webp.Image();
     await img.load(webpBuffer);
-    return img.frames.reduce((a, f) => a + (f.delay || 0), 0) / 1000;
+    const frames = img.frames?.length || 0;
+    return { frames, panjang: (img.frames || []).reduce((a, f) => a + (f.delay || 0), 0) / 1000 };
   } catch {
-    return 0;
+    return { frames: 0, panjang: 0 };
   }
 }
 
 /**
- * Video/GIF -> stiker animasi 512x512 + paket stiker bot, durasi sepanjang
- * mungkin (lihat DURASI_COBA) dengan ukuran <= BATAS_STIKER_ANIMASI.
+ * Deteksi garis hitam yang "tertanam" di video (mis. video landscape yang
+ * ditempel di bingkai portrait hitam — contoh 1.mp4). Tanpa ini, potong
+ * tengah tetap menyisakan pita hitam atas-bawah.
  *
- * Dulu durasinya dipatok 5 detik dan ukurannya tanpa batas: video ramai gerak
- * jadi 1,2–1,4 MB -> "media upload failed with status 413" atau stiker
- * terkirim tapi suaranya tidak bisa diputar.
- *
- * @param {number} [mulai] indeks DURASI_COBA yang dicoba pertama (dipakai
- *   saat mengulang dengan durasi lebih pendek setelah upload ditolak)
- * @returns {Promise<{ webpBuffer, tmp, isAnimated, durasi: number, indeks: number }>}
+ * Hanya membaca DETIK_BINGKAI detik pertama (decode saja, cepat).
+ * @returns {Promise<string|null>} filter `crop=w:h:x:y`, atau null bila tidak ada
  */
-async function stikerDariVideo(videoPath, mulai = 0) {
-  const media = fs.readFileSync(videoPath);
-  let panjangVideo = Infinity;
-
-  for (let i = mulai; i < DURASI_COBA.length; i++) {
-    const durasi = DURASI_COBA[i];
-    const terakhir = i === DURASI_COBA.length - 1;
-    // Video yang memang lebih pendek dari durasi ini hasilnya sama persis
-    // dengan percobaan sebelumnya -> lewati, langsung ke durasi yang lebih
-    // pendek dari panjang videonya.
-    if (!terakhir && durasi >= panjangVideo + 0.5) continue;
-
-    const tangga = (terakhir ? KUALITAS_TERAKHIR : KUALITAS_PER_DURASI).map((k) => ({ ...k, durasi }));
-    const { buffer } = await videoKeStiker(media, tangga);
-    if (!buffer?.length) throw new Error('Gagal mengubah video menjadi stiker.');
-
-    const panjang = await panjangAnimasi(buffer);
-    if (panjang > 0) panjangVideo = Math.min(panjangVideo, panjang);
-
-    if (buffer.length <= BATAS_STIKER_ANIMASI) {
-      const durasiAsli = panjang > 0 ? Math.min(durasi, panjang) : durasi;
-      return { ...(await pasangPaket(buffer)), isAnimated: true, durasi: durasiAsli, indeks: i };
+const DETIK_BINGKAI = 3;
+function deteksiBingkai(videoPath) {
+  return new Promise((resolve) => {
+    let log = '';
+    let proses;
+    try {
+      proses = spawn(ffmpegPath, [
+        '-hide_banner', '-t', String(DETIK_BINGKAI), '-i', videoPath,
+        '-vf', 'cropdetect=24:2:0', '-an', '-f', 'null', '-',
+      ]);
+    } catch {
+      return resolve(null);
     }
-    if (terakhir) {
-      throw new Error(
-        `Video terlalu ramai, stikernya tetap ${Math.round(buffer.length / 1024)} KB ` +
-          `(batas WhatsApp ${BATAS_STIKER_ANIMASI / 1024} KB). Coba video yang lebih sederhana.`,
-      );
+    const timer = setTimeout(() => proses.kill('SIGKILL'), 15_000);
+    proses.stderr.on('data', (d) => {
+      log += d;
+      if (log.length > 200_000) log = log.slice(-20_000);
+    });
+    proses.on('error', () => {
+      clearTimeout(timer);
+      resolve(null);
+    });
+    proses.on('close', () => {
+      clearTimeout(timer);
+      const semua = [...log.matchAll(/crop=(\d+):(\d+):(\d+):(\d+)/g)];
+      const ukuran = log.match(/Video:.*?(\d{2,5})x(\d{2,5})/);
+      if (!semua.length || !ukuran) return resolve(null);
+      const [, w, h, x, y] = semua[semua.length - 1].map(Number);
+      const [W, H] = [Number(ukuran[1]), Number(ukuran[2])];
+      // Abaikan bila hampir tidak ada yang dipotong, atau hasilnya janggal
+      // (video yang memang gelap bisa terdeteksi sebagai "bingkai" kecil).
+      const berarti = w * h < W * H * 0.95;
+      const wajar = w >= W * 0.3 && h >= H * 0.3;
+      resolve(berarti && wajar ? `crop=${w}:${h}:${x}:${y},` : null);
+    });
+  });
+}
+
+/**
+ * Satu kali encode video -> webp 512x512 (buang garis hitam, potong tengah
+ * jadi kotak). ffmpeg dibunuh setelah BATAS_ENCODE_DETIK supaya tidak
+ * tertinggal jalan di belakang.
+ * @param {string} [bingkai] hasil deteksiBingkai (filter crop + koma)
+ * @returns {Promise<{ buffer: Buffer, durasiVideo: number }>}
+ */
+function encodeVideo(videoPath, { fps, q, durasi }, bingkai = '') {
+  const out = fileSementara('webp');
+  let durasiVideo = 0;
+  return new Promise((resolve, reject) => {
+    ff(videoPath, { timeout: BATAS_ENCODE_DETIK })
+      .on('codecData', (data) => {
+        const [h = 0, m = 0, s = 0] = String(data?.duration || '0').split(':').map(Number);
+        durasiVideo = h * 3600 + m * 60 + s;
+      })
+      .on('error', (err) => {
+        hapus(out);
+        const pesan = String(err?.message || err);
+        reject(
+          /timeout|SIGKILL/i.test(pesan)
+            ? new Error('Video terlalu berat diproses server. Coba video yang lebih pendek/ringan.')
+            : err,
+        );
+      })
+      .on('end', () => {
+        try {
+          resolve({ buffer: fs.readFileSync(out), durasiVideo });
+        } catch (error) {
+          reject(error);
+        } finally {
+          hapus(out);
+        }
+      })
+      .addOutputOptions([
+        '-vcodec',
+        'libwebp',
+        '-vf',
+        `${bingkai || ''}crop='min(iw,ih)':'min(iw,ih)',scale=512:512,fps=${fps},format=yuva420p`,
+        '-lossless',
+        '0',
+        '-q:v',
+        String(q),
+        '-compression_level',
+        '6', // lebih hemat ~20% dari 4 (lebih lambat ~40%), jadi fps bisa lebih tinggi
+        '-loop',
+        '0',
+        '-t',
+        String(durasi),
+        '-an',
+        '-vsync',
+        '0',
+      ])
+      .format('webp')
+      .save(out);
+  });
+}
+
+/**
+ * Video/GIF -> stiker animasi 512x512 (penuh, potong tengah) + paket stiker
+ * bot, <= TARGET_STIKER * faktor.
+ *
+ * @param {number} [faktor] < 1 saat mengulang karena upload ditolak (413)
+ * @returns {Promise<{ webpBuffer, tmp, isAnimated, durasi: number }>}
+ */
+async function stikerDariVideo(videoPath, faktor = 1) {
+  const mulai = Date.now();
+  const target = TARGET_STIKER * faktor;
+
+  // 1. Garis hitam bawaan video, lalu sampel pendek untuk menaksir ukuran
+  //    per frame + panjang video.
+  const bingkai = await deteksiBingkai(videoPath);
+  const sampel = await encodeVideo(videoPath, { fps: 15, q: 50, durasi: DETIK_SAMPEL }, bingkai);
+  const infoSampel = await infoAnimasi(sampel.buffer);
+  if (!sampel.buffer.length || !infoSampel.frames) throw new Error('Gagal mengubah video menjadi stiker.');
+
+  const panjang = Math.min(DURASI_MAKS, sampel.durasiVideo || DURASI_MAKS);
+  // byte per frame setara q 50
+  let perFrame = sampel.buffer.length / infoSampel.frames;
+
+  const pilihan = daftarPilihan(panjang);
+  const taksir = (p) => perFrame * p.kali * p.fps * Math.min(p.durasi, panjang);
+  const cariMuat = (dari) => {
+    for (let i = dari; i < pilihan.length; i++) if (taksir(pilihan[i]) <= target) return i;
+    return pilihan.length - 1;
+  };
+
+  let i = cariMuat(0);
+  let terkecil = Infinity;
+  for (let coba = 1; coba <= ENCODE_MAKS; coba++) {
+    const p = pilihan[i];
+    const { buffer } = await encodeVideo(videoPath, p, bingkai);
+    const info = await infoAnimasi(buffer);
+    if (!buffer.length) throw new Error('Gagal mengubah video menjadi stiker.');
+    terkecil = Math.min(terkecil, buffer.length);
+
+    if (buffer.length <= target) {
+      const durasi = info.panjang > 0 ? Math.min(p.durasi, info.panjang) : p.durasi;
+      return { ...(await pasangPaket(buffer)), isAnimated: true, durasi };
     }
+
+    const habis = i >= pilihan.length - 1;
+    const kehabisanWaktu = Date.now() - mulai > BATAS_STIKER_VIDEO_MS * 0.6;
+    if (habis || kehabisanWaktu) break;
+
+    // Taksiran meleset -> perbarui dari hasil nyata (+10% cadangan), lalu
+    // pilih tingkat berikutnya yang muat (selalu lebih rendah dari sekarang).
+    if (info.frames) perFrame = (buffer.length / info.frames / p.kali) * 1.1;
+    i = cariMuat(i + 1);
   }
-  throw new Error('Durasi lebih pendek sudah habis dicoba, stiker tetap ditolak WhatsApp.');
+
+  throw new Error(
+    `Video terlalu ramai, stikernya tetap ${Math.round(terkecil / 1024)} KB ` +
+      `(batas WhatsApp ${BATAS_STIKER_ANIMASI / 1024} KB). Coba video yang lebih pendek/sederhana.`,
+  );
 }
 
 /** Upload ditolak karena berkas terlalu besar? */
@@ -535,12 +708,16 @@ function buatJejak() {
 
   return {
     langkah,
+    // Berhasil tidak dicetak (console dijaga rapi, hanya error yang muncul).
+    // Set env SA_DEBUG=1 untuk melihat rincian waktu tiap langkah.
     berhasil(ringkas) {
-      console.log(`[SA] ✔ ${ringkas} | ${detik()} dtk (${selesai.join(' · ')})`);
+      if (process.env.SA_DEBUG) {
+        console.log(`[SA] ✔ ${ringkas} | ${detik()} dtk (${selesai.join(' · ')})`);
+      }
     },
     gagal(ringkas, error) {
       const di = gagalDi ? ` di langkah "${gagalDi}"` : '';
-      console.log(`[SA] ✘ ${ringkas} | gagal${di} setelah ${detik()} dtk: ${error?.message || error}`);
+      console.error(`[SA] ✘ ${ringkas} | gagal${di} setelah ${detik()} dtk: ${error?.message || error}`);
     },
   };
 }
@@ -696,25 +873,26 @@ async function handle(sock, messageInfo) {
     sampah.push(audio.file);
 
     const dariVideo = mode.visual.jenis === 'video';
-    let mulaiDurasi = 0;
+    // Video: bila upload ditolak karena kebesaran (413), stiker dibuat ulang
+    // SEKALI dengan target ukuran lebih kecil. Gambar/stiker tidak diulang.
+    const FAKTOR_ULANG = [1, 0.7];
 
-    // Video: stiker & kirim diulang dengan durasi lebih pendek bila upload
-    // ditolak karena kebesaran (413). Gambar/stiker tidak perlu diulang.
-    for (;;) {
+    for (let ulang = 0; ; ulang++) {
       stiker = await langkah(
         `buat stiker dari ${jenisVisual}`,
-        dariVideo ? 150_000 : 60_000,
+        dariVideo ? BATAS_STIKER_VIDEO_MS : 60_000,
         () =>
           dariVideo
-            ? stikerDariVideo(visualPath, mulaiDurasi)
+            ? stikerDariVideo(visualPath, FAKTOR_ULANG[ulang])
             : mode.visual.jenis === 'sticker'
               ? stikerDariStiker(visualPath, audio.seconds)
               : stikerDariGambar(visualPath, audio.seconds),
       );
       sampah.push(stiker.tmp);
 
-      // Durasi stiker video dipendekkan -> suaranya ikut dipotong supaya pas.
-      if (dariVideo && audio.seconds > Math.ceil(stiker.durasi)) {
+      // Suara stiker video dibuat PERSIS sepanjang animasinya. Suara yang lebih
+      // panjang dari stikernya bisa membuat suara tidak bisa diputar.
+      if (dariVideo && audio.panjang > stiker.durasi + 0.01) {
         const pendek = await langkah('potong audio', 60_000, () =>
           ekstrakAudio(audioPath, 'Audio itu', stiker.durasi),
         );
@@ -726,9 +904,8 @@ async function handle(sock, messageInfo) {
         await kirimStikerAudio(sock, remoteJid, message, stiker, audio, langkah);
         break;
       } catch (error) {
-        const masihAda = dariVideo && stiker.indeks < DURASI_COBA.length - 1;
+        const masihAda = dariVideo && ulang < FAKTOR_ULANG.length - 1;
         if (!masihAda || !ditolakKebesaran(error)) throw error;
-        mulaiDurasi = stiker.indeks + 1; // ulangi dengan durasi lebih pendek
       }
     }
 

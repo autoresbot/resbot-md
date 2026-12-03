@@ -1,5 +1,4 @@
-// const yts = require("yt-search");
-import yts from "yt-search";
+import { YouTubeSearch } from "../../lib/ytSearch.js";
 
 import { logCustom } from "../../lib/logger.js";
 
@@ -30,33 +29,45 @@ async function handle(sock, messageInfo) {
       react: { text: "⏰", key: message.key },
     });
 
-    // Melakukan pencarian menggunakan yts
-    const search = await yts(content);
+    // Pencarian lewat scraper bawaan (lib/ytSearch.js)
+    const hasil = await new YouTubeSearch({ timeout: 15000 }).search(content);
+
+    if (!hasil.length) {
+      await sock.sendMessage(remoteJid, {
+        react: { text: "❗", key: message.key },
+      });
+      return sendMessageWithQuote(
+        sock,
+        remoteJid,
+        message,
+        "⛔ _Tidak ada video yang ditemukan._"
+      );
+    }
 
     // Menyusun teks hasil pencarian
     let teks = `*YouTube Search*\n\nResult for: _${content}_\n\n`;
     let no = 1;
 
-    for (let video of search.all) {
+    for (let video of hasil) {
       teks +=
         `⭔ No: ${no++}\n` +
         `⭔ Type: ${video.type}\n` +
-        `⭔ Video ID: ${video.videoId}\n` +
+        `⭔ Video ID: ${video.id}\n` +
         `⭔ Title: ${video.title}\n` +
         `⭔ Views: ${video.views}\n` +
-        `⭔ Duration: ${video.timestamp}\n` +
-        `⭔ Upload At: ${video.ago}\n` +
+        `⭔ Duration: ${video.duration}\n` +
+        `⭔ Upload At: ${video.upload_at}\n` +
         `⭔ URL: ${video.url}\n\n` +
         `─────────────────\n\n`;
     }
 
-    // Mengirim hasil pencarian
+    // Mengirim hasil pencarian (tanpa gambar bila thumbnail tidak ada)
+    const thumbnail = hasil[0].image_url;
     await sock.sendMessage(
       remoteJid,
-      {
-        image: { url: search.all[0].thumbnail },
-        caption: teks,
-      },
+      thumbnail && thumbnail !== "-"
+        ? { image: { url: thumbnail }, caption: teks }
+        : { text: teks },
       { quoted: message }
     );
   } catch (error) {

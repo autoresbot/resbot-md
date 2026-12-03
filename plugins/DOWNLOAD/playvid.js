@@ -1,11 +1,10 @@
-import yts from 'yt-search';
 import ApiAutoresbotModule from 'api-autoresbot';
 const ApiAutoresbot = ApiAutoresbotModule.default || ApiAutoresbotModule;
 
 import config from '../../config.js';
 import { logCustom } from '../../lib/logger.js';
 import { downloadToBuffer } from '../../lib/utils.js';
-import { ambilMediaDenganRetry, pesanGagal } from '../../lib/ytdownloader.js';
+import { ambilMediaDenganRetry, cariYouTube, pesanGagal } from '../../lib/ytdownloader.js';
 
 // Fungsi kirim pesan dengan quote
 async function sendMessageWithQuote(sock, remoteJid, message, text) {
@@ -20,13 +19,6 @@ async function sendReaction(sock, message, reaction) {
       key: message.key,
     },
   });
-}
-
-// Fungsi pencarian YouTube
-async function searchYouTube(query) {
-  const searchResults = await yts(query);
-
-  return searchResults.all.find((item) => item.type === 'video') || searchResults.all[0];
 }
 
 // Fungsi utama
@@ -50,7 +42,7 @@ async function handle(sock, messageInfo) {
     // =========================
     // PENCARIAN YOUTUBE
     // =========================
-    const video = await searchYouTube(query);
+    const video = await cariYouTube(query, 'PLAYVID');
 
     if (!video || !video.url) {
       await sendReaction(sock, message, '❗');
