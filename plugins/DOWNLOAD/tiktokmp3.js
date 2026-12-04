@@ -1,10 +1,10 @@
-import { tiktok } from "../../lib/scrape/tiktok.js";
 import { logCustom } from "../../lib/logger.js";
+import { downloadToBuffer } from "../../lib/utils.js";
 import {
-  forceConvertToM4a,
-  extractLink,
-  downloadToBuffer,
-} from "../../lib/utils.js";
+  ambilLinkTiktok,
+  tiktokDownload,
+  videoKeAudio,
+} from "../../lib/tiktokApi.js";
 
 /**
  * Mengirim pesan teks dengan quote
@@ -14,20 +14,24 @@ async function sendMessageWithQuote(sock, remoteJid, message, text) {
 }
 
 /**
- * Validasi apakah URL berasal dari TikTok
+ * Batas waktu supaya perintah tidak menggantung tanpa akhir.
  */
-function isTikTokUrl(url) {
-  return /tiktok\.com/i.test(url);
+function withTimeout(promise, ms, label) {
+  let timer;
+  const timeout = new Promise((_, reject) => {
+    timer = setTimeout(
+      () => reject(new Error(`Timeout: ${label} tidak merespons dalam ${ms / 1000}s`)),
+      ms,
+    );
+  });
+  return Promise.race([promise, timeout]).finally(() => clearTimeout(timer));
 }
 
 async function handle(sock, messageInfo) {
   const { remoteJid, message, content, prefix, command } = messageInfo;
 
   try {
-    const trimmedContent = content.trim();
-
-    // Validasi input kosong
-    if (!trimmedContent) {
+    if (!content.trim()) {
       return sendMessageWithQuote(
         sock,
         remoteJid,
@@ -36,10 +40,8 @@ async function handle(sock, messageInfo) {
       );
     }
 
-    const validLink = extractLink(trimmedContent);
-
-    // Validasi URL TikTok
-    if (!isTikTokUrl(validLink)) {
+    const link = ambilLinkTiktok(content);
+    if (!link) {
       return sendMessageWithQuote(
         sock,
         remoteJid,
@@ -48,56 +50,36 @@ async function handle(sock, messageInfo) {
       );
     }
 
-    // Tampilkan reaksi "Loading"
     await sock.sendMessage(remoteJid, {
       react: { text: "⏰", key: message.key },
     });
 
-    // Ambil data TikTok
-    const response = await tiktok(validLink);
+    // API hanya memberi link video: unduh videonya lalu ambil audionya.
+    const data = await withTimeout(tiktokDownload(link), 45000, "API TikTok");
 
-    // Validasi response.music
-    if (!response?.music) {
-      console.error(
-        "Error: Tidak ada URL musik yang ditemukan dalam response."
-      );
-      logCustom("info", trimmedContent, `ERROR-COMMAND-${command}.txt`);
-      return sendMessageWithQuote(
-        sock,
-        remoteJid,
-        message,
-        "Gagal mengambil audio dari TikTok. Coba lagi nanti."
-      );
-    }
+    const videoBuffer = await withTimeout(
+      downloadToBuffer(data.url, "mp4"),
+      90000,
+      "download video TikTok",
+    );
 
-    let outputUrl = response.music;
+    const audioBuffer = await withTimeout(
+      videoKeAudio(videoBuffer),
+      60000,
+      "konversi audio TikTok",
+    );
 
-    try {
-      // Konversi ke M4A jika memungkinkan
-      outputUrl = await forceConvertToM4a({ url: response.music });
-      const audioBuffer = await downloadToBuffer(outputUrl, "mp3");
-
-      await sock.sendMessage(
-        remoteJid,
-        {
-          audio: audioBuffer,
-          fileName: "tiktok.mp3",
-          mimetype: "audio/mp4",
-        },
-        { quoted: message }
-      );
-    } catch (conversionError) {
-      await sock.sendMessage(
-        remoteJid,
-        {
-          audio: { url: outputUrl },
-          fileName: "tiktok.mp3",
-          mimetype: "audio/mp4",
-        },
-        { quoted: message }
-      );
-    }
+    await sock.sendMessage(
+      remoteJid,
+      {
+        audio: audioBuffer,
+        fileName: "tiktok.m4a",
+        mimetype: "audio/mp4",
+      },
+      { quoted: message }
+    );
   } catch (error) {
+    console.error("Kesalahan saat memproses perintah TikTok MP3:", error);
     logCustom("info", content, `ERROR-COMMAND-${command}.txt`);
 
     const errorMessage = `Maaf, terjadi kesalahan saat memproses permintaan Anda.\n\n*Detail Kesalahan:* ${

@@ -21,6 +21,9 @@ RINGKASAN
   VN, dokumen) dengan .upch <link saluran> [caption] untuk mengunggahnya
   ke saluran WhatsApp (bot harus admin saluran). Stiker bersuara ikut
   terkirim dengan suaranya. Link / ID saluran wajib diisi.
+- .tiktok / .tt dan .tiktokmp3 / .ttmp3 kini memakai API downloader
+  autoresbot. Link pendek (vt./vm.tiktok.com) langsung bisa dipakai, dan
+  .ttmp3 tidak lagi bergantung pada tikwm.com
 
 
 PERHATIAN SAAT UPDATE
@@ -61,6 +64,21 @@ Ringkas: - Peran bot di saluran dicek dulu; bila bukan ADMIN/OWNER ditolak
            newsletter.send. Field asli ikut diteruskan: caption, ukuran,
            durasi, thumbnail, gifPlayback (GIF), ptt + waveform (VN),
            nama file dokumen. Mimetype memakai milik media asli.
+
+[UBAH] .tiktok / .tt dan .tiktokmp3 / .ttmp3 pakai API autoresbot
+File   : lib/tiktokApi.js (baru), plugins/DOWNLOAD/tiktok.js,
+         plugins/DOWNLOAD/tiktokmp3.js
+Alasan : .ttmp3 masih memakai scraper tikwm.com yang sering gagal, dan
+         .tt mengikuti redirect link pendek dulu (langkah tambahan yang
+         bisa gagal / timeout).
+Solusi : keduanya memanggil
+         api.autoresbot.com/api/downloader/tiktok?apikey=...&url=...
+         (APIKEY di config.js, bila kosong memakai APIKEY_FREE). Link
+         pendek vt./vm.tiktok.com dikirim langsung ke API. API hanya
+         memberi link video, jadi .ttmp3 mengunduh videonya lalu
+         mengambil audionya dengan ffmpeg (m4a/AAC). Setiap tahap punya
+         batas waktu supaya perintah tidak menggantung. Diuji dengan
+         https://vt.tiktok.com/ZSsg2dSAC/: video & audio berhasil.
 
 [BUG] .upch / .wm: stiker suara dianggap stiker biasa setelah bot restart
 File   : lib/stickerAudioCache.js
