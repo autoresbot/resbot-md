@@ -56,6 +56,7 @@ async function handleModeOn(sock, messageInfo) {
     sender,
     senderLid,
     isBot,
+    alasanBot,
     pushName,
     message,
     isGroup,
@@ -820,6 +821,9 @@ async function handleModeOn(sock, messageInfo) {
     }
 
     if (!isAdmin && fitur?.antibot && isBot && isGroup) {
+      // Dicatat supaya kalau ada yang protes "saya bukan bot", pemilik bot bisa
+      // melihat dari pola apa pengirim itu dianggap bot.
+      console.log(`[ANTIBOT] ${sender} di ${remoteJid} dianggap bot: ${alasanBot || '-'}`);
       if (mess.handler.antibot) {
         let warningMessage = mess.handler.antibot.replace('@sender', `@${sender.split('@')[0]}`);
         await sendText(warningMessage, true);

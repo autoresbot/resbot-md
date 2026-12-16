@@ -3,7 +3,7 @@ const ApiAutoresbot = ApiAutoresbotModule.default || ApiAutoresbotModule;
 
 import config from '../../config.js';
 import { logCustom } from '../../lib/logger.js';
-import { extractLink, downloadToBuffer } from '../../lib/utils.js';
+import { extractLink, downloadAudio } from '../../lib/utils.js';
 import { ambilMediaDenganRetry, pesanGagal } from '../../lib/ytdownloader.js';
 
 // Fungsi kirim pesan dengan quote
@@ -58,18 +58,12 @@ async function handle(sock, messageInfo) {
       { label: `ytmp3 ${validLink}` },
     );
 
-    const audioBuffer = await downloadToBuffer(url_media, 'mp3');
-
-    if (!audioBuffer || audioBuffer.length === 0) {
-      throw new Error('File audio gagal diunduh dari server downloader.');
-    }
+    // mimetype mengikuti content-type server agar audio bisa diputar.
+    const audio = await downloadAudio(url_media);
 
     await sock.sendMessage(
       remoteJid,
-      {
-        audio: audioBuffer,
-        mimetype: 'audio/mp4',
-      },
+      { audio: audio.buffer, mimetype: audio.mimetype },
       { quoted: message },
     );
 

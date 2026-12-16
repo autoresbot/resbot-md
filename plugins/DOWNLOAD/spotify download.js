@@ -1,10 +1,9 @@
 import ApiAutoresbotModule from 'api-autoresbot';
 const ApiAutoresbot = ApiAutoresbotModule.default || ApiAutoresbotModule;
 
-import fs from 'fs'; // Menambahkan modul fs untuk menghapus file tmp
 import config from '../../config.js';
 import { logCustom } from '../../lib/logger.js';
-import { extractLink, downloadToBuffer } from '../../lib/utils.js';
+import { extractLink, downloadAudio } from '../../lib/utils.js';
 
 // Fungsi kirim pesan dengan quote
 async function sendMessageWithQuote(sock, remoteJid, message, text) {
@@ -92,7 +91,6 @@ async function handle(sock, messageInfo) {
       
       // Format durasi menjadi Menit:Detik
       const durationFormatted = formatDuration(durationMs);
-      const fullTitle = artistName ? `${trackName} - ${artistName}` : trackName;
       
       // Mengambil link gambar album
       const imageUrl = trackData?.album?.images?.[0]?.url || '';
@@ -123,26 +121,15 @@ async function handle(sock, messageInfo) {
       }
 
       // Mengunduh musik ke buffer internal
-      const audioBuffer = await downloadToBuffer(url_media, 'mp3');
+      // mimetype mengikuti content-type server agar audio bisa diputar.
+      const audio = await downloadAudio(url_media);
 
       // Mengirimkan audio ke WhatsApp user
       await sock.sendMessage(
         remoteJid,
-        {
-          audio: audioBuffer,
-          mimetype: 'audio/mp4',
-          fileName: `${fullTitle}.mp3`
-        },
+        { audio: audio.buffer, mimetype: audio.mimetype },
         { quoted: message },
       );
-
-      // Otomatis mencari dan menghapus file sampah di folder tmp berdasarkan nama judul/struktur berkas jika berupa path string
-      // Jika downloadToBuffer mengembalikan objek yang menyimpan properti path:
-      if (audioBuffer && typeof audioBuffer === 'string') {
-        if (fs.existsSync(audioBuffer)) fs.unlinkSync(audioBuffer);
-      } else if (audioBuffer?.path && fs.existsSync(audioBuffer.path)) {
-        fs.unlinkSync(audioBuffer.path);
-      }
 
     } else {
       logCustom('info', content, `ERROR-COMMAND-${command}.txt`);

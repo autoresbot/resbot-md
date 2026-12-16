@@ -1,3 +1,125 @@
+Update Resbot MD 5.5.2
+
+
+RINGKASAN
+=========
+- .on antibot tidak lagi menghapus/meng-kick orang biasa yang chat dari
+  WhatsApp Web / WhatsApp Desktop (PC/laptop)
+- Welcome template 3 kini tampil sebagai gambar, termasuk di grup yang
+  tidak punya deskripsi (sebelumnya jatuh ke teks saja)
+- .suit: lawan yang di-tag kini bisa membalas *terima* / *tolak*
+- .play, .ytmp3, .spotify: audio terkirim tapi tidak bisa diputar
+  sudah diperbaiki
+- .cekgila / .cekbucin / .cekcantik / .cekganteng / .cektolol kembali
+  memberi jawaban khusus saat yang di-tag adalah owner
+- [BARU] .done bisa membalas dengan gambar: atur lewat .setdone (kirim
+  foto dengan caption .setdone), atau kirim foto (mis. bukti transfer)
+  dengan caption .done sambil membalas pesanan
+- [BARU] .bmkg <nama daerah> (alias .cuaca): prakiraan cuaca BMKG 3 hari
+  per 3 jam. Contoh: .bmkg bandung, .bmkg kopo, .bmkg kopo bandung
+
+
+PERHATIAN SAAT UPDATE
+=====================
+- Tidak perlu npm install, tidak ada perubahan struktur database.
+- .bmkg mengunduh daftar kode wilayah Kemendagri (~3 MB) SEKALI saat
+  pertama dipakai, lalu disimpan di database/wilayah_cache.json.
+
+
+DETAIL
+======
+
+[BUG] .on antibot ikut menindak orang biasa
+File   : lib/serializeMessage.js, handle/MODE ON/handler.js
+Gejala : anggota biasa yang chat dari WhatsApp Web / Desktop ikut
+         dihapus pesannya dan di-kick.
+Alasan : pesan dengan ID berawalan 3EB0 sepanjang 22 karakter dianggap
+         bot, padahal itu juga format ID WhatsApp Web / Desktop resmi.
+Solusi : yang dianggap bot kini hanya pola yang tidak dipakai aplikasi
+         resmi: ID Baileys lama (BAE5…/16, 3EB0…/12) dan pesan
+         tombol/template/interaktif. Setiap tindakan antibot dicatat di
+         console: [ANTIBOT] <pengirim> di <grup> dianggap bot: <alasan>.
+         Konsekuensi: bot yang memakai Baileys versi baru dan hanya
+         mengirim teks biasa tidak lagi terdeteksi (tidak bisa dibedakan
+         dari WhatsApp Web).
+
+[BUG] Welcome type 3 hanya teks, tanpa gambar
+File   : lib/participant_update.js
+Gejala : .templatewelcome 3 — saat anggota masuk hanya teks yang
+         terkirim, padahal .teswelcome 3 tampil gambar.
+Alasan : API welcome3 menolak (400 "Parameter ... desk diperlukan")
+         bila deskripsi grup kosong; .teswelcome mengisi "-" sedangkan
+         welcome asli mengirim deskripsi apa adanya.
+Solusi : deskripsi kosong diisi "-" (nama/nama grup juga diberi
+         cadangan). Bila gambar tetap gagal, console kini menulis
+         alasan dari API: [WELCOME] Gagal membuat gambar template "3"
+         ... status=400: <alasan>.
+
+[BUG] .suit tidak bisa terima / tolak
+File   : plugins/GAMES/suit.js, handle/GAMES/suit.js
+Gejala : lawan yang di-tag mengetik terima/tolak tapi tidak ada respon.
+Alasan : lawan disimpan dalam satu bentuk JID (LID @lid atau nomor),
+         sedangkan pesan balasannya datang dalam bentuk lain, jadi tidak
+         pernah cocok.
+Solusi : semua bentuk JID pemain (nomor + LID) disimpan dan dicocokkan;
+         "Terima " dengan huruf besar/spasi juga diterima. Console
+         mencatat alasan bila terima/tolak diabaikan, mis. [SUIT]
+         "terima" diabaikan ...: pengirim bukan lawan yang di-tag.
+         Tambahan: timer 60 detik tidak lagi membatalkan tantangan baru
+         milik game berikutnya, dan "nyerah" hanya berlaku untuk pemain.
+
+[BUG] .play / .ytmp3 / .spotify: audio tidak bisa diputar
+File   : lib/utils.js (fungsi baru downloadAudio), plugins/DOWNLOAD/
+         play.js, plugins/DOWNLOAD/ytmp3.js, plugins/DOWNLOAD/spotify
+         download.js
+Gejala : pesan audio terkirim, tapi tidak bisa diputar di WhatsApp.
+Alasan : mimetype selalu ditulis 'audio/mp4', apa pun format file dari
+         server downloader. Bila server mengirim format lain (mis. MP3 =
+         audio/mpeg), label tidak cocok dengan isi file. Halaman error
+         HTML/JSON dari server juga ikut terkirim sebagai "audio".
+Solusi : downloadAudio() memakai content-type dari server sebagai
+         mimetype (cadangan audio/mp4), menolak respons HTML/JSON, dan
+         mencoba ulang sekali bila gagal. Bila tetap gagal, user
+         menerima pesan error, bukan audio rusak.
+
+[BUG] .cekgila dkk: owner dijawab sama seperti orang biasa
+File   : plugins/KERANG AJAIB/cek gila.js, cek bucin.js, cek cantik.js,
+         cek ganteng.js, cek tolol.js
+Gejala : .cekgila @owner memberi angka acak, bukan jawaban khusus owner.
+Alasan : mention diubah dulu ke nomor telepon (xxx@s.whatsapp.net) lalu
+         dicari apa adanya di owner_number, padahal owner biasanya
+         ditulis sebagai LID (xxx@lid). Formatnya tidak pernah cocok.
+Solusi : pakai isOwner() dari lib/users.js, yang mencocokkan LID
+         maupun nomor, dan ikut membaca owner dari database (.addowner).
+         Yang dicek: mention aslinya dan hasil konversinya.
+
+[FITUR] .done dengan gambar
+File   : plugins/STORE/done.js, plugins/STORE/setdone.js,
+         lib/participants.js
+Cara   : - Gambar tetap: kirim foto dengan caption .setdone [teks]
+           (atau balas foto dengan .setdone). Teks .setdone menjadi
+           caption gambar. .setdone hapusgambar = kembali teks saja,
+           .setdone reset = hapus teks + gambar.
+         - Gambar sekali pakai: kirim foto dengan caption .done sambil
+           membalas pesanan; foto itu dipakai (diutamakan dari gambar
+           .setdone).
+         Bila gambar gagal terkirim, balasan otomatis jatuh ke teks.
+
+[FITUR] .bmkg <nama daerah>
+File   : plugins/INFORMATION/bmkg.js (baru), lib/bmkg.js (baru)
+Cara   : .bmkg bandung / .bmkg kopo / .bmkg kopo bandung (alias .cuaca).
+         Menampilkan cuaca saat ini + prakiraan per 3 jam 2 hari ke
+         depan (suhu, kelembapan, angin) dari API publik BMKG.
+Ringkas: - Nama dicari di daftar kode wilayah Kemendagri (provinsi, kota/
+           kabupaten, kecamatan, kelurahan/desa). Kata tambahan
+           mempersempit lokasi (kopo bandung -> Kopo, Kota Bandung).
+         - Nama yang ada di banyak daerah: yang dipilih wilayah terluas
+           (kota/kab > kecamatan > desa), lalu daftar lokasi lain
+           ditampilkan beserta cara mempersempitnya.
+
+
+==========================================================================
+
 Update Resbot MD 5.5.1
 
 

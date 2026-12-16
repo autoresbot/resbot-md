@@ -18,7 +18,9 @@
  * tersimpan di disk) — sama seperti `.wm`. Bila suaranya gagal diambil,
  * stiker tetap dikirim tanpa suara (dan user diberi tahu).
  *
- * Stiker dikirim lewat lib/stickerSuara.js (kirimStikerKeSaluran); media lain
+ * Stiker dikirim lewat lib/stickerSuara.js (kirimStikerKeSaluran) — suaranya
+ * ikut diunggah ke jalur media saluran (polos), jadi bisa diputar semua
+ * penonton, bukan hanya yang pernah melihat stikernya di grup. Media lain
  * langsung lewat newsletter.send (jalur media saluran, tanpa enkripsi).
  */
 

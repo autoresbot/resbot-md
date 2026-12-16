@@ -4,16 +4,18 @@ import {
   getCurrentDate,
   reply,
   getSenderType,
+  downloadMedia,
 } from '../../lib/utils.js';
 import { getGroupMetadata, pesertaAdalahAdmin, jidPesertaGrup } from '../../lib/cache.js';
 import { sendImageAsSticker } from '../../lib/exif.js';
-import { checkMessage } from '../../lib/participants.js';
+import { checkMessage, getDoneImage } from '../../lib/participants.js';
 import mess from '../../strings.js';
 import config from '../../config.js';
 import fs from 'fs';
+import path from 'path';
 
 async function handle(sock, messageInfo) {
-  const { m, remoteJid, sender, senderLid, message, isQuoted } = messageInfo;
+  const { m, remoteJid, sender, senderLid, message, isQuoted, type } = messageInfo;
 
   try {
     // Mendapatkan metadata grup
@@ -54,6 +56,45 @@ async function handle(sock, messageInfo) {
     const quotedSender = `@${quotedJid.split('@')[0]}`;
     const statusJid = getSenderType(quotedJid);
 
+    // Gambar balasan: foto yang dikirim admin bersama .done (mis. bukti
+    // transfer) diutamakan, kalau tidak ada pakai gambar dari .setdone.
+    let gambar = null;
+    if (type === 'image') {
+      const file = await downloadMedia(message, false);
+      const filePath = file ? path.join('tmp', file) : null;
+      if (filePath && fs.existsSync(filePath)) {
+        gambar = fs.readFileSync(filePath);
+        fs.unlink(filePath, () => {});
+      } else {
+        console.warn(`[DONE] Gagal mengunduh foto yang dikirim bersama .done di ${remoteJid}`);
+      }
+    }
+    if (!gambar) {
+      const doneImage = getDoneImage(remoteJid);
+      if (doneImage) {
+        const filePath = path.join('database', 'media', doneImage);
+        if (fs.existsSync(filePath)) gambar = fs.readFileSync(filePath);
+        else console.warn(`[DONE] File gambar .setdone (${doneImage}) tidak ditemukan, dikirim sebagai teks`);
+      }
+    }
+
+    // Kirim teks .done — sebagai caption gambar kalau ada gambarnya.
+    const kirim = async (teks) => {
+      if (gambar) {
+        try {
+          await sock.sendMessage(
+            remoteJid,
+            { image: gambar, caption: teks, contextInfo: { mentionedJid: [quotedJid] } },
+            { quoted: message },
+          );
+          return;
+        } catch (error) {
+          console.warn(`[DONE] Gagal kirim gambar di ${remoteJid}, dikirim sebagai teks: ${error?.message || error}`);
+        }
+      }
+      await sendMessageWithMention(sock, remoteJid, teks, message, statusJid, [quotedJid]);
+    };
+
     if (first_checksetdone) {
       // Jika ada setingan set done
       try {
@@ -81,9 +122,7 @@ async function handle(sock, messageInfo) {
           // Mention dioper eksplisit: kalau ditebak dari teks, `@nomor` yang
           // kebetulan ada di dalam catatan pesanan ikut jadi mention palsu dan
           // domainnya ditebak dari tipe pengirim.
-          await sendMessageWithMention(sock, remoteJid, messageSetdone, message, statusJid, [
-            quotedJid,
-          ]);
+          await kirim(messageSetdone);
           return;
         }
       } catch (error) {
@@ -102,7 +141,7 @@ async function handle(sock, messageInfo) {
 ${quotedSender} _Terima kasih sudah order!_`;
 
     // Mengirim pesan dengan mention
-    await sendMessageWithMention(sock, remoteJid, templateMessage, message, statusJid, [quotedJid]);
+    await kirim(templateMessage);
   } catch (error) {
     console.error('Terjadi kesalahan:', error);
   }

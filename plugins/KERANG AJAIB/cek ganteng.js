@@ -1,5 +1,5 @@
-import config from '../../config.js';
 import { sendMessageWithMention, extractNumber, convertToJid } from '../../lib/utils.js';
+import { isOwner as isOwnerJid } from '../../lib/users.js';
 
 async function handle(sock, messageInfo) {
   const {
@@ -30,8 +30,9 @@ async function handle(sock, messageInfo) {
 
   const numberJid = await convertToJid(sock, mentionedNumber);
 
-  // Cek apakah number tersebut ada di config.owner_number
-  const isOwner = numberJid && config.owner_number.includes(numberJid);
+  // Mention bisa berupa LID atau nomor, owner di config/database juga bisa
+  // ditulis dalam salah satunya: cocokkan keduanya lewat isOwner (lib/users.js).
+  const isOwner = isOwnerJid(mentionedJid[0]) || Boolean(numberJid && isOwnerJid(numberJid));
 
   // Tentukan array kemungkinan jawaban
   const gan = isOwner
@@ -61,7 +62,7 @@ async function handle(sock, messageInfo) {
   const selectedAnswer = gan[Math.floor(Math.random() * gan.length)];
 
   // Format pesan dengan menyebutkan user yang ditandai
-  const responseText = `*Pertanyaan:* ${command} @${numberJid.split('@')[0]}\n\n*Jawaban:* ${selectedAnswer}`;
+  const responseText = `*Pertanyaan:* ${command} @${(numberJid || mentionedJid[0]).split('@')[0]}\n\n*Jawaban:* ${selectedAnswer}`;
 
   try {
     // Kirim pesan dengan menyebutkan orang yang ditandai
